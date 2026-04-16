@@ -1,66 +1,108 @@
-/* ==========================================================
-   BREATHE APP — Application Logic
-   ========================================================== */
-
 (function () {
   'use strict';
 
-  /* ----------------------------------------------------------
-     STATE
-     ---------------------------------------------------------- */
+  if (new URLSearchParams(window.location.search).get('w') === '1') {
+    const $ = (sel) => document.querySelector(sel);
+
+    const dom = {
+      overlay: $('#widget-overlay'),
+      pill: $('#widget-pill'),
+      time: $('#widget-time'),
+      mission: $('#widget-mission'),
+      dragHandle: $('#widget-drag-handle'),
+    };
+
+    const theme = localStorage.getItem('breathe-theme') || 'ocean';
+    const config = (typeof THEME_CONFIGS !== 'undefined') ? THEME_CONFIGS[theme] : null;
+    if (config) {
+      Object.entries(config).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+    }
+
+    dom.overlay.classList.remove('hidden');
+
+    function renderWidget(d) {
+      dom.time.textContent = d.time;
+      dom.mission.textContent = d.mission;
+    }
+
+    const invoke = window.__TAURI__.core.invoke;
+
+    async function refreshState() {
+      try {
+        const s = await invoke('get_widget_state');
+        if (s) renderWidget(s);
+      } catch (_) {}
+    }
+
+    setTimeout(refreshState, 100);
+    setInterval(refreshState, 1000);
+
+    let justDragged = false;
+
+    dom.dragHandle.addEventListener('mousedown', () => {
+      justDragged = true;
+      const { getCurrentWindow } = window.__TAURI__.window;
+      getCurrentWindow().startDragging();
+    });
+
+    dom.pill.addEventListener('click', () => {
+      if (justDragged) { justDragged = false; return; }
+      invoke('hide_widget');
+    });
+    dom.pill.style.cursor = 'pointer';
+
+    const { listen } = window.__TAURI__.event;
+    listen('focus-timer-complete', () => { invoke('hide_widget'); });
+    listen('breathe-session-complete', () => { invoke('hide_widget'); });
+
+    return;
+  }
+
   const state = {
     currentPage: 'page-focus',
     currentTheme: localStorage.getItem('breathe-theme') || 'ocean',
 
-    // Breathe
     breatheTechnique: localStorage.getItem('breathe-technique') || '4-7-8',
-    breatheDuration: parseInt(localStorage.getItem('breathe-duration') || '3', 10),
+    breatheDuration: parseInt(localStorage.getItem('breathe-duration') || '1', 10),
     breatheRunning: false,
     breathePhaseIndex: 0,
     breathePhaseTimer: null,
     breatheSessionTimer: null,
     breatheSessionRemaining: 0,
+    breatheSessionEndTime: 0,
     breatheCountdown: 0,
+    breathePhaseEndTime: 0,
 
-    // Focus
     focusMinutes: parseInt(localStorage.getItem('focus-minutes') || '25', 10),
     focusRemaining: 0,
     focusTotal: 0,
     focusRunning: false,
     focusInterval: null,
+    focusEndTime: 0,
 
-    // Sounds
     audioElements: {},
     masterVolume: 70,
     isMuted: false,
 
-    // History
     sessions: JSON.parse(localStorage.getItem('breathe-sessions') || '[]'),
 
-    // Tasks
-    tasks: JSON.parse(localStorage.getItem('breathe-tasks') || '[]'),
-    activeTaskId: localStorage.getItem('breathe-active-task') || null,
-    taskFilter: 'all',
-    taskTagFilter: null,
+    missions: JSON.parse(localStorage.getItem('breathe-missions') || '[]'),
+    activeMissionId: localStorage.getItem('breathe-active-mission') || null,
+    missionFilter: 'all',
+    missionTagFilter: null,
     checklistOpen: true,
   };
 
-  /* ----------------------------------------------------------
-     DOM REFERENCES
-     ---------------------------------------------------------- */
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => document.querySelectorAll(sel);
 
   const dom = {
-    // Pages
     pages: $$('.page'),
     navTabs: $$('.nav-tab'),
 
-    // Focus sub-phases
     focusPhaseTimer: $('#focus-phase-timer'),
     focusPhaseBreathe: $('#focus-phase-breathe'),
 
-    // Breathe (inside breathe phase)
     orbPhase: $('#orb-phase'),
     orbCountdown: $('#orb-countdown'),
     orbProgressFill: $('#orb-progress-fill'),
@@ -69,10 +111,9 @@
     btnEndBreathe: $('#btn-end-breathe'),
     sessionTimer: $('#session-timer'),
     techniqueBtns: $$('.technique-btn'),
-    durationBtns: $$('.duration-btn'),
-    durationSlider: $('.duration-slider'),
+    techniqueSelect: $('#technique-select'),
+    durationSelect: $('#duration-select'),
 
-    // Focus
     timerDigits: $('#timer-digits'),
     timerRingProgress: $('#timer-ring-progress'),
     btnFocusStart: $('#btn-focus-start'),
@@ -82,11 +123,9 @@
     btnCustomTime: $('#btn-custom-time'),
     customTimeInput: $('#custom-time-input'),
 
-    // Sounds
     soundCards: $$('.sound-card'),
     masterVolumeSlider: $('#master-volume'),
 
-    // History
     statStreak: $('#stat-streak'),
     statToday: $('#stat-today'),
     statMinutes: $('#stat-minutes'),
@@ -96,7 +135,6 @@
     btnClearHistory: $('#btn-clear-history'),
     btnGetStarted: $('#btn-get-started'),
 
-    // Modal
     modalOverlay: $('#modal-overlay'),
     modalClose: $('#modal-close'),
     modalStreak: $('#modal-streak'),
@@ -104,28 +142,107 @@
     modalMinutes: $('#modal-minutes'),
     btnNewSession: $('#btn-new-session'),
 
-    // Theme
     themeDots: $$('.theme-dot'),
 
-    // Checklist
     checklistToggle: $('#checklist-toggle'),
     checklistPanel: $('#checklist-panel'),
-    checklistClose: $('#checklist-close'),
     checklistInput: $('#checklist-input'),
     checklistAddBtn: $('#checklist-add-btn'),
     checklistItems: $('#checklist-items'),
     checklistEmpty: $('#checklist-empty'),
     checklistSummary: $('#checklist-summary-text'),
     checklistBadge: $('#checklist-badge'),
+    checklistStreak: $('#checklist-streak'),
+    checklistToday: $('#checklist-today'),
+    checklistMinutes: $('#checklist-minutes'),
     filterBtns: $$('.filter-btn'),
-    activeTaskBar: $('#active-task-bar'),
-    activeTaskName: $('#active-task-name'),
-    activeTaskStop: $('#active-task-stop'),
+    activeMissionName: $('#active-mission-name'),
+    lockOverlay: $('#breathe-lock-overlay'),
+    lockOrb: $('#lock-breathe-orb'),
+    lockOrbPhase: $('#lock-orb-phase'),
+    lockOrbCountdown: $('#lock-orb-countdown'),
+    lockOrbProgressFill: $('#lock-orb-progress-fill'),
+    lockOrbParticles: $('#lock-orb-particles'),
+    lockSessionTimer: $('#lock-session-timer'),
+    lockBtnEndBreathe: $('#lock-btn-end-breathe'),
+    lockTechniqueBtns: $$('.lock-content .technique-btn'),
+
+    btnWidgetMinimize: $('#btn-widget-minimize'),
+    widgetOverlay: $('#widget-overlay'),
+    widgetPill: $('#widget-pill'),
+    widgetTime: $('#widget-time'),
+    widgetMission: $('#widget-mission'),
   };
 
-  /* ----------------------------------------------------------
-     NAVIGATION
-     ---------------------------------------------------------- */
+  let widgetMode = false;
+  let widgetUpdateInterval = null;
+
+  let breatheTarget = 'page';
+
+  function getOrb() {
+    return breatheTarget === 'lock' ? {
+      orb: dom.lockOrb,
+      phase: dom.lockOrbPhase,
+      countdown: dom.lockOrbCountdown,
+      progressFill: dom.lockOrbProgressFill,
+      particles: dom.lockOrbParticles,
+      sessionTimer: dom.lockSessionTimer,
+      btnEnd: dom.lockBtnEndBreathe,
+    } : {
+      orb: dom.orb,
+      phase: dom.orbPhase,
+      countdown: dom.orbCountdown,
+      progressFill: dom.orbProgressFill,
+      particles: dom.orbParticles,
+      sessionTimer: dom.sessionTimer,
+      btnEnd: dom.btnEndBreathe,
+    };
+  }
+
+  async function enterLockMode() {
+    breatheTarget = 'lock';
+    dom.lockOverlay.classList.remove('hidden');
+    createLockParticles();
+    try {
+      const appWindow = window.__TAURI__.window.getCurrentWindow();
+      await appWindow.setFullscreen(true);
+      await appWindow.setAlwaysOnTop(true);
+      await appWindow.setFocus();
+    } catch (e) {
+      console.warn('Lock mode failed:', e);
+    }
+  }
+
+  async function exitLockMode() {
+    dom.lockOverlay.classList.add('hidden');
+    breatheTarget = 'page';
+    try {
+      const appWindow = window.__TAURI__.window.getCurrentWindow();
+      await appWindow.setAlwaysOnTop(false);
+      await appWindow.setFullscreen(false);
+    } catch (e) {
+      console.warn('Exit lock mode failed:', e);
+    }
+  }
+
+  function createLockParticles() {
+    dom.lockOrbParticles.innerHTML = '';
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = document.createElement('span');
+      p.className = 'particle';
+      const angle = (360 / PARTICLE_COUNT) * i;
+      const rad = (angle * Math.PI) / 180;
+      const dist = 100 + Math.random() * 60;
+      p.style.setProperty('--dx', `${Math.cos(rad) * dist}px`);
+      p.style.setProperty('--dy', `${Math.sin(rad) * dist}px`);
+      p.style.top = '50%';
+      p.style.left = '50%';
+      p.style.animationDelay = `${(i * 0.6).toFixed(1)}s`;
+      p.style.animationDuration = `${4 + Math.random() * 4}s`;
+      dom.lockOrbParticles.appendChild(p);
+    }
+  }
+
   function navigateTo(pageId) {
     if (state.currentPage === pageId) return;
     const outgoing = $(`#${state.currentPage}`);
@@ -141,7 +258,6 @@
       incoming.classList.add('active', 'fade-in');
       state.currentPage = pageId;
 
-      // Refresh history if navigating there
       if (pageId === 'page-history') renderHistory();
     }, 200);
 
@@ -154,18 +270,12 @@
     tab.addEventListener('click', () => navigateTo(tab.dataset.page));
   });
 
-  /* ----------------------------------------------------------
-     FOCUS <-> BREATHE PHASE SWITCHING (within page-focus)
-     ---------------------------------------------------------- */
   function switchFocusPhase(show) {
     const showTimer = show === 'timer';
     dom.focusPhaseTimer.classList.toggle('hidden', !showTimer);
     dom.focusPhaseBreathe.classList.toggle('hidden', showTimer);
   }
 
-  /* ----------------------------------------------------------
-     THEME ENGINE
-     ---------------------------------------------------------- */
   function applyTheme(name) {
     const config = THEME_CONFIGS[name];
     if (!config) return;
@@ -180,9 +290,6 @@
     dot.addEventListener('click', () => applyTheme(dot.dataset.theme));
   });
 
-  /* ----------------------------------------------------------
-     PARTICLES
-     ---------------------------------------------------------- */
   function createParticles() {
     dom.orbParticles.innerHTML = '';
     for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -201,9 +308,6 @@
     }
   }
 
-  /* ----------------------------------------------------------
-     BREATHE ENGINE
-     ---------------------------------------------------------- */
   function getTechnique() {
     return BREATHING_TECHNIQUES[state.breatheTechnique];
   }
@@ -218,80 +322,135 @@
     return `${m}:${s}`;
   }
 
-  // Auto-triggered after focus ends — no manual start
   function startForcedBreathe() {
-    switchFocusPhase('breathe');
-    createParticles();
+    if (breatheTarget !== 'lock') {
+      switchFocusPhase('breathe');
+      createParticles();
+    }
 
     state.breatheRunning = true;
     state.breathePhaseIndex = 0;
     state.breatheSessionRemaining = state.breatheDuration * 60;
 
-    dom.sessionTimer.textContent = `Break: ${formatTime(state.breatheSessionRemaining)} remaining`;
-    dom.btnEndBreathe.classList.remove('hidden');
+    const t = getOrb();
+    t.sessionTimer.textContent = `Break: ${formatTime(state.breatheSessionRemaining)} remaining`;
+    t.btnEnd.classList.add('hidden');
+
+    state.breatheSessionEndTime = Date.now() + state.breatheSessionRemaining * 1000;
 
     state.breatheSessionTimer = setInterval(() => {
-      state.breatheSessionRemaining--;
-      dom.sessionTimer.textContent = `Break: ${formatTime(state.breatheSessionRemaining)} remaining`;
+      state.breatheSessionRemaining = Math.max(0, Math.ceil((state.breatheSessionEndTime - Date.now()) / 1000));
+      const t = getOrb();
+      t.sessionTimer.textContent = `Break: ${formatTime(state.breatheSessionRemaining)} remaining`;
       if (state.breatheSessionRemaining <= 0) endBreatheSession(true);
-    }, 1000);
+    }, 250);
 
-    runBreathePhase();
+    if (breatheTarget === 'lock') {
+      runReadyCountdown();
+    } else {
+      runBreathePhase();
+    }
+  }
+
+  function runReadyCountdown() {
+    const t = getOrb();
+    const readyEndTime = Date.now() + 5 * 1000;
+
+    t.phase.textContent = 'Get Ready';
+    t.countdown.textContent = 5;
+    t.orb.className = 'orb';
+    t.progressFill.style.transition = 'none';
+    t.progressFill.style.width = '100%';
+
+    requestAnimationFrame(() => {
+      t.progressFill.style.transition = 'width 5s linear';
+      t.progressFill.style.width = '0%';
+    });
+
+    clearInterval(state.breathePhaseTimer);
+    state.breathePhaseTimer = setInterval(() => {
+      const readyRemaining = Math.max(0, Math.ceil((readyEndTime - Date.now()) / 1000));
+      const t = getOrb();
+      if (readyRemaining > 0) {
+        t.countdown.textContent = readyRemaining;
+        t.countdown.classList.remove('tick');
+        void t.countdown.offsetWidth;
+        t.countdown.classList.add('tick');
+      }
+      if (readyRemaining <= 0) {
+        clearInterval(state.breathePhaseTimer);
+        t.btnEnd.classList.remove('hidden');
+        runBreathePhase();
+      }
+    }, 250);
   }
 
   function runBreathePhase() {
     if (!state.breatheRunning) return;
     const phases = getTechnique().phases;
     const phase = phases[state.breathePhaseIndex % phases.length];
+    const t = getOrb();
 
-    dom.orbPhase.textContent = phase.name;
-    dom.orb.className = 'orb';
+    t.phase.textContent = phase.name;
+    t.orb.className = 'orb';
 
     if (phase.name.includes('In')) {
-      dom.orb.classList.add('inhale');
-      dom.orb.style.transition = `transform ${phase.duration}s ease-in-out`;
-      dom.orb.style.transform = 'scale(1.5)';
+      t.orb.classList.add('inhale');
+      t.orb.style.transition = `transform ${phase.duration}s ease-in-out`;
+      t.orb.style.transform = 'scale(1.5)';
     } else if (phase.name.includes('Out')) {
-      dom.orb.classList.add('exhale');
-      dom.orb.style.transition = `transform ${phase.duration}s ease-in-out`;
-      dom.orb.style.transform = 'scale(1)';
+      t.orb.classList.add('exhale');
+      t.orb.style.transition = `transform ${phase.duration}s ease-in-out`;
+      t.orb.style.transform = 'scale(1)';
     } else {
-      dom.orb.classList.add('hold');
+      t.orb.classList.add('hold');
     }
 
     state.breatheCountdown = phase.duration;
-    dom.orbCountdown.textContent = state.breatheCountdown;
-    dom.orbProgressFill.style.transition = 'none';
-    dom.orbProgressFill.style.width = '100%';
+    state.breathePhaseEndTime = Date.now() + phase.duration * 1000;
+    t.countdown.textContent = state.breatheCountdown;
+    t.progressFill.style.transition = 'none';
+    t.progressFill.style.width = '100%';
 
     requestAnimationFrame(() => {
-      dom.orbProgressFill.style.transition = `width ${phase.duration}s linear`;
-      dom.orbProgressFill.style.width = '0%';
+      t.progressFill.style.transition = `width ${phase.duration}s linear`;
+      t.progressFill.style.width = '0%';
     });
 
     clearInterval(state.breathePhaseTimer);
     state.breathePhaseTimer = setInterval(() => {
-      state.breatheCountdown--;
+      state.breatheCountdown = Math.max(0, Math.ceil((state.breathePhaseEndTime - Date.now()) / 1000));
+      const t = getOrb();
       if (state.breatheCountdown > 0) {
-        dom.orbCountdown.textContent = state.breatheCountdown;
-        dom.orbCountdown.classList.remove('tick');
-        void dom.orbCountdown.offsetWidth;
-        dom.orbCountdown.classList.add('tick');
+        t.countdown.textContent = state.breatheCountdown;
+        t.countdown.classList.remove('tick');
+        void t.countdown.offsetWidth;
+        t.countdown.classList.add('tick');
       }
       if (state.breatheCountdown <= 0) {
         clearInterval(state.breathePhaseTimer);
         state.breathePhaseIndex++;
         if (state.breatheRunning) runBreathePhase();
       }
-    }, 1000);
+    }, 250);
   }
 
-  function endBreatheSession(completed) {
+  async function endBreatheSession(completed) {
     state.breatheRunning = false;
     clearInterval(state.breathePhaseTimer);
     clearInterval(state.breatheSessionTimer);
 
-    // Reset orb
+    const t = getOrb();
+    t.orb.className = 'orb';
+    t.orb.style.transition = 'transform 0.5s ease';
+    t.orb.style.transform = 'scale(1)';
+    t.phase.textContent = 'Ready';
+    t.countdown.textContent = '';
+    t.progressFill.style.transition = 'none';
+    t.progressFill.style.width = '100%';
+    t.sessionTimer.textContent = '';
+    t.btnEnd.classList.add('hidden');
+
     dom.orb.className = 'orb';
     dom.orb.style.transition = 'transform 0.5s ease';
     dom.orb.style.transform = 'scale(1)';
@@ -302,45 +461,53 @@
     dom.sessionTimer.textContent = '';
     dom.btnEndBreathe.classList.add('hidden');
 
+    await exitLockMode();
+
     if (completed) {
       saveSession('breathe', state.breatheDuration, getTechnique().name);
       sendNotification('✨ Break complete!', 'You are refreshed and ready. Start a new focus session?');
     }
 
-    // Return to focus timer phase and show modal
     switchFocusPhase('timer');
     resetFocus();
     showCompletionModal();
   }
 
-  // Technique buttons — keep all buttons in sync across both rows
-  dom.techniqueBtns.forEach((btn) => {
+  dom.techniqueSelect.addEventListener('change', () => {
+    state.breatheTechnique = dom.techniqueSelect.value;
+    localStorage.setItem('breathe-technique', state.breatheTechnique);
+    dom.techniqueBtns.forEach((b) => {
+      b.classList.toggle('active', b.dataset.technique === state.breatheTechnique);
+    });
+    dom.lockTechniqueBtns.forEach((b) => {
+      b.classList.toggle('active', b.dataset.technique === state.breatheTechnique);
+    });
+  });
+
+  dom.lockTechniqueBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
+      const tech = btn.dataset.technique;
       dom.techniqueBtns.forEach((b) => {
-        b.classList.toggle('active', b.dataset.technique === btn.dataset.technique);
+        b.classList.toggle('active', b.dataset.technique === tech);
       });
-      state.breatheTechnique = btn.dataset.technique;
+      dom.lockTechniqueBtns.forEach((b) => {
+        b.classList.toggle('active', b.dataset.technique === tech);
+      });
+      state.breatheTechnique = tech;
+      dom.techniqueSelect.value = tech;
       localStorage.setItem('breathe-technique', state.breatheTechnique);
     });
   });
 
-  // Duration buttons
-  dom.durationBtns.forEach((btn, idx) => {
-    btn.addEventListener('click', () => {
-      if (state.breatheRunning) return;
-      dom.durationBtns.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.breatheDuration = parseInt(btn.dataset.duration, 10);
-      localStorage.setItem('breathe-duration', state.breatheDuration);
-      dom.durationSlider.style.transform = `translateX(${idx * 100}%)`;
-    });
+  dom.durationSelect.addEventListener('change', () => {
+    if (state.breatheRunning) return;
+    state.breatheDuration = parseInt(dom.durationSelect.value, 10);
+    localStorage.setItem('breathe-duration', state.breatheDuration);
   });
 
   dom.btnEndBreathe.addEventListener('click', () => endBreatheSession(false));
+  dom.lockBtnEndBreathe.addEventListener('click', () => endBreatheSession(false));
 
-  /* ----------------------------------------------------------
-     FOCUS TIMER
-     ---------------------------------------------------------- */
   const RING_CIRCUMFERENCE = 2 * Math.PI * 140;
 
   function updateFocusDisplay() {
@@ -372,18 +539,20 @@
     }
     state.focusRunning = true;
     dom.btnFocusStart.textContent = '⏸ Pause';
-    requestNotificationPermission();
+
+    state.focusEndTime = Date.now() + state.focusRemaining * 1000;
 
     state.focusInterval = setInterval(() => {
-      state.focusRemaining--;
+      state.focusRemaining = Math.max(0, Math.ceil((state.focusEndTime - Date.now()) / 1000));
       updateFocusDisplay();
       if (state.focusRemaining <= 0) completeFocus();
-    }, 1000);
+    }, 250);
   }
 
   function pauseFocus() {
     state.focusRunning = false;
     clearInterval(state.focusInterval);
+    state.focusRemaining = Math.max(0, Math.ceil((state.focusEndTime - Date.now()) / 1000));
     dom.btnFocusStart.textContent = '▶ Resume';
   }
 
@@ -397,18 +566,16 @@
     updateFocusDisplay();
   }
 
-  function completeFocus() {
+  async function completeFocus() {
     clearInterval(state.focusInterval);
     state.focusRunning = false;
     dom.btnFocusStart.textContent = '▶ Start';
-    // Save focus session
     saveSession('focus', state.focusMinutes, `${state.focusMinutes} min focus`);
-    // Notify and force breathe
-    sendNotification('⏰ Focus done! Time to breathe 🫁', 'A breathing break has started automatically.');
+    sendNotification('⏰ Focus done! Time to recharge 🫁', 'A breathing break has started automatically.');
+    await enterLockMode();
     startForcedBreathe();
   }
 
-  // Presets
   dom.presetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const min = parseInt(btn.dataset.minutes, 10);
@@ -423,7 +590,6 @@
     dom.customTimeInput.classList.toggle('hidden');
     if (!dom.customTimeInput.classList.contains('hidden')) {
       dom.customTimeInput.focus();
-      // Deactivate preset buttons as soon as custom input opens
       dom.presetBtns.forEach((b) => b.classList.remove('active'));
     }
   });
@@ -441,7 +607,7 @@
 
   dom.btnMuteFocus.addEventListener('click', () => {
     state.isMuted = !state.isMuted;
-    const ctx = getAudioCtx(); // ensures context exists
+    const ctx = getAudioCtx();
     if (state.isMuted) {
       dom.btnMuteFocus.textContent = '🔇';
       if (ctx.state === 'running') ctx.suspend();
@@ -451,10 +617,6 @@
     }
   });
 
-  /* ----------------------------------------------------------
-     SOUNDS — Web Audio API Synthesizer (no files needed)
-     ---------------------------------------------------------- */
-
   let audioCtx = null;
 
   function getAudioCtx() {
@@ -463,7 +625,6 @@
     return audioCtx;
   }
 
-  // Each synthesizer returns a { gainNode, stop() } object
   const SYNTH = {
 
     rain() {
@@ -500,7 +661,6 @@
       const lowpass = ctx.createBiquadFilter();
       lowpass.type = 'lowpass'; lowpass.frequency.value = 600;
 
-      // LFO for wave-like swell
       const lfo = ctx.createOscillator();
       lfo.frequency.value = 0.12;
       const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.25;
@@ -519,7 +679,6 @@
       const gain = ctx.createGain(); gain.gain.value = 0.35;
       gain.connect(ctx.destination);
 
-      // Deep rumble base
       const bufSize = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -528,7 +687,6 @@
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300;
       src.connect(lp); lp.connect(gain); src.start();
 
-      // Crackle: random short noise bursts
       let running = true;
       const crackle = () => {
         if (!running) return;
@@ -548,7 +706,6 @@
       const ctx = getAudioCtx();
       const master = ctx.createGain(); master.gain.value = 0.4; master.connect(ctx.destination);
 
-      // Wind: low filtered noise
       const bufSize = ctx.sampleRate * 4;
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -558,7 +715,6 @@
       const windGain = ctx.createGain(); windGain.gain.value = 0.3;
       src.connect(lp); lp.connect(windGain); windGain.connect(master); src.start();
 
-      // Bird chirps: short high sine blips
       let running = true;
       const chirp = () => {
         if (!running) return;
@@ -579,7 +735,6 @@
       const ctx = getAudioCtx();
       const master = ctx.createGain(); master.gain.value = 0.35; master.connect(ctx.destination);
 
-      // Pink-ish noise base (filtered white noise for warmth)
       const bufSize = ctx.sampleRate * 4;
       const buf = ctx.createBuffer(2, bufSize, ctx.sampleRate);
       for (let ch = 0; ch < 2; ch++) {
@@ -596,11 +751,9 @@
       }
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
 
-      // Mid-range bandpass to give it a "room" quality
       const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
       bp.frequency.value = 1200; bp.Q.value = 0.3;
 
-      // Slow LFO to simulate conversation ebb-and-flow
       const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07;
       const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.08;
       lfo.connect(lfoGain); lfoGain.connect(master.gain);
@@ -613,7 +766,6 @@
       const ctx = getAudioCtx();
       const master = ctx.createGain(); master.gain.value = 0.3; master.connect(ctx.destination);
 
-      // Soft repeating ambient chord (C major: C4, E4, G4, C5)
       const freqs = [261.63, 329.63, 392.00, 523.25];
       let running = true;
 
@@ -636,7 +788,7 @@
       playChord();
       return { gainNode: master, stop: () => { running = false; } };
     },
-    // New: Notification Sound
+
     notify: () => {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
@@ -644,11 +796,11 @@
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(880, ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.1);
-      
+
       env.gain.setValueAtTime(0, ctx.currentTime);
       env.gain.linearRampToValueAtTime(0.2, ctx.currentTime + 0.05);
       env.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-      
+
       osc.connect(env);
       env.connect(ctx.destination);
       osc.start();
@@ -659,7 +811,7 @@
   function initAudio() {
     dom.soundCards.forEach((card) => {
       const key = card.dataset.sound;
-      state.audioElements[key] = null; // will hold { gainNode, stop }
+      state.audioElements[key] = null;
 
       card.addEventListener('click', (e) => {
         if (e.target.closest('.volume-slider')) return;
@@ -686,14 +838,12 @@
 
   function toggleSound(key, card) {
     if (card.classList.contains('playing')) {
-      // Stop this sound
       const node = state.audioElements[key];
       if (node) { node.stop(); state.audioElements[key] = null; }
       card.classList.remove('playing');
       card.querySelector('.equalizer').classList.add('hidden');
       card.querySelector('.volume-slider').classList.add('hidden');
     } else {
-      // Stop ALL other currently playing sounds first
       dom.soundCards.forEach((otherCard) => {
         if (otherCard !== card && otherCard.classList.contains('playing')) {
           const otherKey = otherCard.dataset.sound;
@@ -705,7 +855,6 @@
         }
       });
 
-      // Start the clicked synthesizer
       if (!SYNTH[key]) return;
       const node = SYNTH[key]();
       const slider = card.querySelector('.volume-slider');
@@ -717,9 +866,6 @@
     }
   }
 
-  /* ----------------------------------------------------------
-     HISTORY & STATS
-     ---------------------------------------------------------- */
   function saveSession(type, duration, technique) {
     const session = {
       type,
@@ -730,14 +876,13 @@
     state.sessions.push(session);
     localStorage.setItem('breathe-sessions', JSON.stringify(state.sessions));
 
-    // Track active task
-    if (state.activeTaskId) {
-      const task = state.tasks.find((t) => t.id === state.activeTaskId);
-      if (task && !task.done) {
-        task.sessions++;
-        task.totalMinutes += duration;
-        saveTasks();
-        renderTasks();
+    if (state.activeMissionId) {
+      const mission = state.missions.find((t) => t.id === state.activeMissionId);
+      if (mission && !mission.done) {
+        mission.sessions++;
+        mission.totalMinutes += duration;
+        saveMissions();
+        renderMissions();
       }
     }
   }
@@ -783,7 +928,7 @@
   function renderWeeklyChart() {
     const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     const today = new Date();
-    const todayDay = (today.getDay() + 6) % 7; // Mon=0
+    const todayDay = (today.getDay() + 6) % 7;
 
     const counts = Array(7).fill(0);
     state.sessions.forEach((s) => {
@@ -876,9 +1021,6 @@
 
   dom.btnGetStarted.addEventListener('click', () => navigateTo('page-focus'));
 
-  /* ----------------------------------------------------------
-     COMPLETION MODAL
-     ---------------------------------------------------------- */
   function showCompletionModal() {
     const todaySessions = getTodaySessions();
     dom.modalStreak.textContent = getStreak();
@@ -900,16 +1042,13 @@
     navigateTo('page-focus');
   });
 
-  /* ----------------------------------------------------------
-     TASK MANAGEMENT
-     ---------------------------------------------------------- */
-  function saveTasks() {
-    localStorage.setItem('breathe-tasks', JSON.stringify(state.tasks));
+  function saveMissions() {
+    localStorage.setItem('breathe-missions', JSON.stringify(state.missions));
   }
 
-  function addTask(text, tag) {
+  function addMission(text, tag) {
     if (!text.trim()) return;
-    state.tasks.push({
+    state.missions.push({
       id: Date.now().toString(),
       text: text.trim(),
       tag: tag && tag.trim() ? tag.trim() : null,
@@ -919,70 +1058,54 @@
       sessions: 0,
       totalMinutes: 0,
     });
-    saveTasks();
-    renderTasks();
+    saveMissions();
+    renderMissions();
   }
 
-  function toggleTaskDone(id) {
-    const task = state.tasks.find((t) => t.id === id);
-    if (!task) return;
-    task.done = !task.done;
-    task.completedAt = task.done ? Date.now() : null;
-    if (task.done && state.activeTaskId === id) setActiveTask(null);
-    saveTasks();
-    renderTasks();
+  function toggleMissionDone(id) {
+    const mission = state.missions.find((t) => t.id === id);
+    if (!mission) return;
+    mission.done = !mission.done;
+    mission.completedAt = mission.done ? Date.now() : null;
+    if (mission.done && state.activeMissionId === id) setActiveMission(null);
+    saveMissions();
+    renderMissions();
   }
 
-  function deleteTask(id) {
-    state.tasks = state.tasks.filter((t) => t.id !== id);
-    if (state.activeTaskId === id) setActiveTask(null);
-    saveTasks();
-    renderTasks();
+  function deleteMission(id) {
+    state.missions = state.missions.filter((t) => t.id !== id);
+    if (state.activeMissionId === id) setActiveMission(null);
+    saveMissions();
+    renderMissions();
   }
 
-  function setActiveTask(id) {
-    state.activeTaskId = id;
+  function setActiveMission(id) {
+    state.activeMissionId = id;
     if (id) {
-      localStorage.setItem('breathe-active-task', id);
+      localStorage.setItem('breathe-active-mission', id);
+      startFocus();
     } else {
-      localStorage.removeItem('breathe-active-task');
+      localStorage.removeItem('breathe-active-mission');
+      pauseFocus();
     }
-    updateActiveTaskBar();
-    renderTasks();
+    renderMissions();
   }
 
-  function updateActiveTaskBar() {
-    const task = state.tasks.find((t) => t.id === state.activeTaskId);
-    if (task && !task.done) {
-      dom.activeTaskBar.classList.remove('hidden');
-      var label = '';
-      if (task.tag) {
-        var c = getTagColor(task.tag);
-        label = '<span class="task-tag" style="background:' + c + ';font-size:0.6rem;padding:1px 6px;margin-right:4px">' + escapeHtml(task.tag) + '</span>';
-      }
-      dom.activeTaskName.innerHTML = label + escapeHtml(task.text);
-      dom.pages.forEach((p) => p.classList.add('has-active-task'));
-    } else {
-      dom.activeTaskBar.classList.add('hidden');
-      dom.pages.forEach((p) => p.classList.remove('has-active-task'));
-    }
-  }
-
-  function getFilteredTasks() {
-    var result = state.tasks;
-    switch (state.taskFilter) {
+  function getFilteredMissions() {
+    var result = state.missions;
+    switch (state.missionFilter) {
       case 'active': result = result.filter((t) => !t.done); break;
       case 'done':   result = result.filter((t) => t.done); break;
     }
-    if (state.taskTagFilter) {
-      result = result.filter((t) => t.tag === state.taskTagFilter);
+    if (state.missionTagFilter) {
+      result = result.filter((t) => t.tag === state.missionTagFilter);
     }
     return result;
   }
 
   function getAllTags() {
     var tags = {};
-    state.tasks.forEach(function(t) {
+    state.missions.forEach(function(t) {
       if (t.tag) {
         tags[t.tag] = (tags[t.tag] || 0) + 1;
       }
@@ -1004,180 +1127,186 @@
     return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
   }
 
-    var dragState = null;
+  var dragState = null;
 
-    function initItemDrag(el, taskId) {
-      var handle = el.querySelector('.task-drag-handle');
-      if (!handle) return;
+  function initItemDrag(el, missionId) {
+    function startDrag(e) {
+      e.preventDefault();
+      var rect = el.getBoundingClientRect();
 
-      handle.addEventListener('mousedown', function(e) {
-        e.preventDefault();
-        var rect = el.getBoundingClientRect();
-
-        var allItems = [];
-        var midpoints = [];
-        var srcIdx = -1;
-        var nodes = dom.checklistItems.querySelectorAll('.task-item');
-        for (var i = 0; i < nodes.length; i++) {
-          nodes[i].style.transition = 'transform 0.12s cubic-bezier(0.2,0,0,1)';
-          allItems.push(nodes[i]);
-          var r = nodes[i].getBoundingClientRect();
-          midpoints.push(r.top + r.height / 2);
-          if (nodes[i] === el) srcIdx = i;
-        }
-
-        dragState = {
-          id: taskId,
-          el: el,
-          allItems: allItems,
-          midpoints: midpoints,
-          srcIdx: srcIdx,
-          offsetY: e.clientY - rect.top,
-          shift: rect.height + 6,
-          insertIdx: -1,
-          rafId: null
-        };
-
-        var clone = el.cloneNode(true);
-        clone.className = 'task-item task-drag-ghost';
-        clone.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;opacity:0.85;box-shadow:0 8px 24px rgba(0,0,0,0.3);transition:none;top:' + (e.clientY - dragState.offsetY) + 'px;left:' + rect.left + 'px;width:' + rect.width + 'px';
-        document.body.appendChild(clone);
-        dragState.clone = clone;
-
-        el.style.visibility = 'hidden';
-      });
-    }
-
-    document.addEventListener('mousemove', function(e) {
-      if (!dragState) return;
-
-      dragState.clone.style.top = (e.clientY - dragState.offsetY) + 'px';
-
-      if (dragState.rafId) return;
-      dragState.rafId = requestAnimationFrame(function() {
-        if (!dragState) return;
-        dragState.rafId = null;
-
-        var y = parseFloat(dragState.clone.style.top) + dragState.offsetY;
-        var insertIdx = dragState.midpoints.length;
-        for (var i = 0; i < dragState.midpoints.length; i++) {
-          if (y < dragState.midpoints[i]) { insertIdx = i; break; }
-        }
-
-        if (insertIdx === dragState.insertIdx) return;
-        dragState.insertIdx = insertIdx;
-
-        var items = dragState.allItems;
-        var src = dragState.srcIdx;
-        var s = dragState.shift;
-
-        for (var k = 0; k < items.length; k++) {
-          if (k === src) continue;
-          if (src < insertIdx) {
-            items[k].style.transform = (k > src && k < insertIdx) ? 'translateY(-' + s + 'px)' : (k >= insertIdx) ? 'translateY(-' + s + 'px)' : '';
-          } else if (src > insertIdx) {
-            items[k].style.transform = (k >= insertIdx && k < src) ? 'translateY(' + s + 'px)' : '';
-          }
-        }
-      });
-    });
-
-    document.addEventListener('mouseup', function(e) {
-      if (!dragState) return;
-
-      var insertIdx = dragState.insertIdx >= 0 ? dragState.insertIdx : state.tasks.length;
-      var srcIdx = state.tasks.findIndex(function(t) { return t.id === dragState.id; });
-
-      if (srcIdx !== -1 && srcIdx !== insertIdx) {
-        var moved = state.tasks.splice(srcIdx, 1)[0];
-        var realIdx = insertIdx > srcIdx ? insertIdx - 1 : insertIdx;
-        state.tasks.splice(realIdx, 0, moved);
-        saveTasks();
+      var allItems = [];
+      var midpoints = [];
+      var srcIdx = -1;
+      var nodes = dom.checklistItems.querySelectorAll('.mission-item');
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].style.transition = 'transform 0.12s cubic-bezier(0.2,0,0,1)';
+        allItems.push(nodes[i]);
+        var r = nodes[i].getBoundingClientRect();
+        midpoints.push(r.top + r.height / 2);
+        if (nodes[i] === el) srcIdx = i;
       }
 
-      dragState.allItems.forEach(function(item) {
-        item.style.transform = '';
-        item.style.transition = '';
-      });
-      dragState.el.style.visibility = '';
-      if (dragState.clone.parentNode) dragState.clone.parentNode.removeChild(dragState.clone);
-      if (dragState.rafId) cancelAnimationFrame(dragState.rafId);
-      dragState = null;
+      dragState = {
+        id: missionId,
+        el: el,
+        allItems: allItems,
+        midpoints: midpoints,
+        srcIdx: srcIdx,
+        offsetY: e.clientY - rect.top,
+        shift: rect.height + 6,
+        insertIdx: -1,
+        rafId: null
+      };
 
-      renderTasks();
+      var clone = el.cloneNode(true);
+      clone.className = 'mission-item mission-drag-ghost';
+      clone.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;opacity:0.85;box-shadow:0 8px 24px rgba(0,0,0,0.3);transition:none;top:' + (e.clientY - dragState.offsetY) + 'px;left:' + rect.left + 'px;width:' + rect.width + 'px';
+      document.body.appendChild(clone);
+      dragState.clone = clone;
+
+      el.style.visibility = 'hidden';
+    }
+
+    var text = el.querySelector('.mission-text');
+    if (text) {
+      text.style.cursor = 'grab';
+      text.addEventListener('mousedown', startDrag);
+    }
+  }
+
+  document.addEventListener('mousemove', function(e) {
+    if (!dragState) return;
+
+    dragState.clone.style.top = (e.clientY - dragState.offsetY) + 'px';
+
+    if (dragState.rafId) return;
+    dragState.rafId = requestAnimationFrame(function() {
+      if (!dragState) return;
+      dragState.rafId = null;
+
+      var y = parseFloat(dragState.clone.style.top) + dragState.offsetY;
+      var insertIdx = dragState.midpoints.length;
+      for (var i = 0; i < dragState.midpoints.length; i++) {
+        if (y < dragState.midpoints[i]) { insertIdx = i; break; }
+      }
+
+      if (insertIdx === dragState.insertIdx) return;
+      dragState.insertIdx = insertIdx;
+
+      var items = dragState.allItems;
+      var src = dragState.srcIdx;
+      var s = dragState.shift;
+
+      for (var k = 0; k < items.length; k++) {
+        if (k === src) continue;
+        if (src < insertIdx) {
+          items[k].style.transform = (k > src && k < insertIdx) ? 'translateY(-' + s + 'px)' : (k >= insertIdx) ? 'translateY(-' + s + 'px)' : '';
+        } else if (src > insertIdx) {
+          items[k].style.transform = (k >= insertIdx && k < src) ? 'translateY(' + s + 'px)' : '';
+        }
+      }
     });
+  });
 
-  function renderTasks() {
-    var filtered = getFilteredTasks();
+  document.addEventListener('mouseup', function(e) {
+    if (!dragState) return;
+
+    var insertIdx = dragState.insertIdx >= 0 ? dragState.insertIdx : state.missions.length;
+    var srcIdx = state.missions.findIndex(function(t) { return t.id === dragState.id; });
+
+    if (srcIdx !== -1 && srcIdx !== insertIdx) {
+      var moved = state.missions.splice(srcIdx, 1)[0];
+      var realIdx = insertIdx > srcIdx ? insertIdx - 1 : insertIdx;
+      state.missions.splice(realIdx, 0, moved);
+      saveMissions();
+    }
+
+    dragState.allItems.forEach(function(item) {
+      item.style.transform = '';
+      item.style.transition = '';
+    });
+    dragState.el.style.visibility = '';
+    if (dragState.clone.parentNode) dragState.clone.parentNode.removeChild(dragState.clone);
+    if (dragState.rafId) cancelAnimationFrame(dragState.rafId);
+    dragState = null;
+
+    renderMissions();
+  });
+
+  function renderMissions() {
+    const todaySessions = getTodaySessions();
+    const streak = getStreak();
+    const totalMinutes = todaySessions.reduce((s, x) => s + x.duration, 0);
+
+    dom.checklistStreak.textContent = streak;
+    dom.checklistToday.textContent = state.missions.filter((m) => m.done).length;
+    dom.checklistMinutes.textContent = totalMinutes;
+
+    const filtered = getFilteredMissions();
     dom.checklistItems.innerHTML = '';
 
     if (filtered.length === 0) {
       dom.checklistItems.appendChild(dom.checklistEmpty);
       dom.checklistEmpty.querySelector('p').textContent =
-        state.tasks.length === 0 ? 'No tasks yet. Add one above!' : 'No tasks match this filter.';
+        state.missions.length === 0 ? 'No missions yet. Add one above!' : 'No missions match this filter.';
       dom.checklistEmpty.style.display = 'flex';
     } else {
       dom.checklistEmpty.style.display = 'none';
     }
 
-    var dragSrcId = null;
-
-    filtered.forEach(function(task, i) {
-      var el = document.createElement('div');
-      el.className = 'task-item';
-      if (task.done) el.classList.add('done');
-      if (state.activeTaskId === task.id && !task.done) el.classList.add('tracking');
-      el.style.animationDelay = (i * 0.04) + 's';
-      el.dataset.id = task.id;
+    filtered.forEach((mission, i) => {
+      const el = document.createElement('div');
+      el.className = 'mission-item';
+      if (mission.done) el.classList.add('done');
+      if (state.activeMissionId === mission.id && !mission.done) el.classList.add('tracking');
+      el.style.animationDelay = `${i * 0.04}s`;
+      el.dataset.id = mission.id;
 
       var tagHtml = '';
-      if (task.tag) {
-        var c = getTagColor(task.tag);
-        tagHtml = '<span class="task-tag" style="background:' + c + '">' + escapeHtml(task.tag) + '</span>';
+      if (mission.tag) {
+        var c = getTagColor(mission.tag);
+        tagHtml = '<span class="mission-tag" style="background:' + c + '">' + escapeHtml(mission.tag) + '</span>';
       }
 
-      el.innerHTML =
-        '<button class="task-check" title="' + (task.done ? 'Undo' : 'Complete') + '">' + (task.done ? '✓' : '') + '</button>' +
-        '<div class="task-body">' +
-          '<span class="task-text">' + tagHtml + escapeHtml(task.text) + '</span>' +
-          '<div class="task-meta">' +
-            '<span class="task-meta-item">⏱ ' + task.totalMinutes + ' min</span>' +
-            '<span class="task-meta-item">🔄 ' + task.sessions + ' session' + (task.sessions !== 1 ? 's' : '') + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="task-actions">' +
-          '<button class="task-action-btn track-btn ' + (state.activeTaskId === task.id ? 'active' : '') + '" title="' + (state.activeTaskId === task.id ? 'Stop tracking' : 'Track this task') + '" ' + (task.done ? 'disabled' : '') + '>' +
-            (state.activeTaskId === task.id ? '⏹' : '▶') +
-          '</button>' +
-          '<button class="task-action-btn delete-btn" title="Delete">✕</button>' +
-          '<button class="task-drag-handle" title="Drag to reorder">' +
-            '<span class="drag-line"></span>' +
-            '<span class="drag-line"></span>' +
-            '<span class="drag-line"></span>' +
-          '</button>' +
-        '</div>';
+      el.innerHTML = `
+        <div class="mission-left">
+          <button class="mission-action-btn track-btn ${state.activeMissionId === mission.id ? 'active' : ''}" title="${state.activeMissionId === mission.id ? 'Stop tracking' : 'Track this mission'}" ${mission.done ? 'disabled' : ''}>
+            ${state.activeMissionId === mission.id ? '⏹' : '▶'}
+          </button>
+          <button class="mission-check" title="${mission.done ? 'Undo' : 'Complete'}">${mission.done ? '✓' : ''}</button>
+        </div>
+        <div class="mission-body">
+          <span class="mission-text">${escapeHtml(mission.text)}</span>
+          <div class="mission-meta">
+            ${tagHtml}
+            <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${mission.totalMinutes} min</span>
+            <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> ${mission.sessions} session${mission.sessions !== 1 ? 's' : ''}</span>
+            <button class="mission-action-btn delete-btn" title="Delete">✕</button>
+          </div>
+        </div>
+      `;
 
-      el.querySelector('.task-check').addEventListener('click', function() { toggleTaskDone(task.id); });
-      el.querySelector('.track-btn').addEventListener('click', function() {
-        if (task.done) return;
-        setActiveTask(state.activeTaskId === task.id ? null : task.id);
+      el.querySelector('.mission-check').addEventListener('click', () => toggleMissionDone(mission.id));
+      el.querySelector('.track-btn').addEventListener('click', () => {
+        if (mission.done) return;
+        setActiveMission(state.activeMissionId === mission.id ? null : mission.id);
       });
-      el.querySelector('.delete-btn').addEventListener('click', function() {
-        if (confirm('Delete "' + task.text + '"?')) deleteTask(task.id);
+      el.querySelector('.delete-btn').addEventListener('click', (e) => {
+        deleteMission(mission.id);
       });
 
-      initItemDrag(el, task.id);
+      initItemDrag(el, mission.id);
 
       dom.checklistItems.appendChild(el);
     });
 
     renderTagFilters();
 
-    var doneCount = state.tasks.filter(function(t) { return t.done; }).length;
-    var totalMin = state.tasks.reduce(function(s, t) { return s + t.totalMinutes; }, 0);
-    dom.checklistSummary.textContent = state.tasks.length + ' tasks · ' + doneCount + ' done · ' + totalMin + ' min tracked';
+    const doneCount = state.missions.filter((t) => t.done).length;
+    const totalMin = state.missions.reduce((s, t) => s + t.totalMinutes, 0);
+    dom.checklistSummary.textContent = `${state.missions.length} missions · ${doneCount} done · ${totalMin} min tracked`;
 
-    var pendingCount = state.tasks.filter(function(t) { return !t.done; }).length;
+    const pendingCount = state.missions.filter((t) => !t.done).length;
     if (pendingCount > 0) {
       dom.checklistBadge.textContent = pendingCount;
       dom.checklistBadge.classList.remove('hidden');
@@ -1195,22 +1324,22 @@
     if (tagNames.length === 0) return;
 
     var allBtn = document.createElement('button');
-    allBtn.className = 'tag-filter-btn' + (!state.taskTagFilter ? ' active' : '');
+    allBtn.className = 'tag-filter-btn' + (!state.missionTagFilter ? ' active' : '');
     allBtn.textContent = 'All tags';
     allBtn.addEventListener('click', function() {
-      state.taskTagFilter = null;
-      renderTasks();
+      state.missionTagFilter = null;
+      renderMissions();
     });
     container.appendChild(allBtn);
 
     tagNames.forEach(function(tag) {
       var btn = document.createElement('button');
-      btn.className = 'tag-filter-btn' + (state.taskTagFilter === tag ? ' active' : '');
+      btn.className = 'tag-filter-btn' + (state.missionTagFilter === tag ? ' active' : '');
       var c = getTagColor(tag);
       btn.innerHTML = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + c + ';margin-right:4px;vertical-align:middle"></span>' + escapeHtml(tag) + ' (' + tags[tag] + ')';
       btn.addEventListener('click', function() {
-        state.taskTagFilter = state.taskTagFilter === tag ? null : tag;
-        renderTasks();
+        state.missionTagFilter = state.missionTagFilter === tag ? null : tag;
+        renderMissions();
       });
       container.appendChild(btn);
     });
@@ -1222,45 +1351,109 @@
     return div.innerHTML;
   }
 
-  // Panel toggle
-  function openChecklist() {
-    state.checklistOpen = true;
-    dom.checklistPanel.classList.add('open');
-  }
-
-  function closeChecklist() {
-    state.checklistOpen = false;
-    dom.checklistPanel.classList.remove('open');
-  }
-
-  dom.checklistToggle.addEventListener('click', () => {
-    state.checklistOpen ? closeChecklist() : openChecklist();
-  });
-  dom.checklistClose.addEventListener('click', closeChecklist);
-
   var domTagInput = document.getElementById('checklist-tag-input');
+  var domTagToggle = document.getElementById('checklist-tag-toggle');
+  var domTagDropdown = document.getElementById('checklist-tag-dropdown');
+  var domTagList = document.getElementById('tag-dropdown-list');
+  var selectedTag = null;
+
+  function renderTagDropdown() {
+    if (!domTagList) return;
+    domTagList.innerHTML = '';
+    var tags = getAllTags();
+    var names = Object.keys(tags);
+
+    if (names.length === 0 && !domTagInput.value.trim()) {
+      domTagList.innerHTML = '<div class="tag-dropdown-empty">Type a new tag above</div>';
+      return;
+    }
+
+    var filter = domTagInput.value.trim().toLowerCase();
+    var matched = filter ? names.filter(function(n) { return n.toLowerCase().indexOf(filter) >= 0; }) : names;
+
+    matched.forEach(function(tag) {
+      var c = getTagColor(tag);
+      var btn = document.createElement('button');
+      btn.className = 'tag-dropdown-item' + (selectedTag === tag ? ' selected' : '');
+      btn.innerHTML = '<span class="tag-dropdown-dot" style="background:' + c + '"></span><span class="tag-dropdown-name">' + escapeHtml(tag) + '</span><span class="tag-dropdown-delete" title="Remove tag">&times;</span>';
+      btn.addEventListener('click', function(e) {
+        if (e.target.classList.contains('tag-dropdown-delete')) {
+          state.missions.forEach(function(m) {
+            if (m.tag === tag) m.tag = null;
+          });
+          if (selectedTag === tag) {
+            selectedTag = null;
+            if (domTagToggle) domTagToggle.classList.remove('has-tag');
+          }
+          saveMissions();
+          renderTagDropdown();
+          renderMissions();
+          return;
+        }
+        if (selectedTag === tag) {
+          selectedTag = null;
+          if (domTagToggle) domTagToggle.classList.remove('has-tag');
+        } else {
+          selectedTag = tag;
+          if (domTagToggle) domTagToggle.classList.add('has-tag');
+        }
+        domTagDropdown.classList.add('hidden');
+      });
+      domTagList.appendChild(btn);
+    });
+
+    if (matched.length === 0 && filter) {
+      domTagList.innerHTML = '<div class="tag-dropdown-empty">Press Enter to create "' + escapeHtml(domTagInput.value.trim()) + '"</div>';
+    }
+  }
+
+  if (domTagToggle) {
+    domTagToggle.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var isHidden = domTagDropdown.classList.contains('hidden');
+      domTagDropdown.classList.toggle('hidden');
+      if (isHidden) {
+        renderTagDropdown();
+        domTagInput.value = selectedTag || '';
+        domTagInput.focus();
+      }
+    });
+  }
+
+  if (domTagInput) {
+    domTagInput.addEventListener('input', renderTagDropdown);
+    domTagInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var val = domTagInput.value.trim();
+        if (val) {
+          selectedTag = val;
+          if (domTagToggle) domTagToggle.classList.add('has-tag');
+          domTagDropdown.classList.add('hidden');
+        }
+      }
+    });
+  }
+
+  document.addEventListener('click', function(e) {
+    if (domTagDropdown && !domTagDropdown.contains(e.target) && e.target !== domTagToggle) {
+      domTagDropdown.classList.add('hidden');
+    }
+  });
 
   dom.checklistAddBtn.addEventListener('click', () => {
-    var tag = domTagInput ? domTagInput.value : '';
-    addTask(dom.checklistInput.value, tag);
+    addMission(dom.checklistInput.value, selectedTag);
     dom.checklistInput.value = '';
-    if (domTagInput) domTagInput.value = '';
+    selectedTag = null;
+    if (domTagToggle) domTagToggle.classList.remove('has-tag');
     dom.checklistInput.focus();
   });
   dom.checklistInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      var tag = domTagInput ? domTagInput.value : '';
-      addTask(dom.checklistInput.value, tag);
+      addMission(dom.checklistInput.value, selectedTag);
       dom.checklistInput.value = '';
-      if (domTagInput) domTagInput.value = '';
-    }
-  });
-  dom.checklistInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      var tag = domTagInput ? domTagInput.value : '';
-      addTask(dom.checklistInput.value, tag);
-      dom.checklistInput.value = '';
-      if (domTagInput) domTagInput.value = '';
+      selectedTag = null;
+      if (domTagToggle) domTagToggle.classList.remove('has-tag');
     }
   });
 
@@ -1268,51 +1461,40 @@
     btn.addEventListener('click', () => {
       dom.filterBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      state.taskFilter = btn.dataset.filter;
-      state.taskTagFilter = null;
-      renderTasks();
+      state.missionFilter = btn.dataset.filter;
+      state.missionTagFilter = null;
+      renderMissions();
     });
   });
 
-  // Active task bar stop
-  dom.activeTaskStop.addEventListener('click', () => setActiveTask(null));
 
-  /* ----------------------------------------------------------
-     NOTIFICATIONS
-     ---------------------------------------------------------- */
-  function requestNotificationPermission() {
-    if (!('Notification' in window)) return;
-    if (Notification.permission === 'default') {
-      Notification.requestPermission().then(permission => {
-        if (permission === 'granted') {
-          console.log('Notification permission granted.');
-        }
-      });
-    }
-  }
-
-  function sendNotification(title, body) {
-    // Play sound first (more reliable than system notification sound)
+  async function sendNotification(title, body) {
     SYNTH.notify();
 
-    if ('Notification' in window && Notification.permission === 'granted') {
-      const options = {
-        body,
-        icon: 'assets/img/icon.png', // falls back if not found
-        vibrate: [200, 100, 200],
-        badge: '🫁',
-        tag: 'breathe-notification',
-        requireInteraction: false
-      };
-      new Notification(title, options);
+    try {
+      if (window.__TAURI__) {
+        const { send } = window.__TAURI__.notification;
+        if (await send.isPermissionGranted()) {
+          await send.notify({ title, body });
+        } else {
+          const permission = await send.requestPermission();
+          if (permission === 'granted') {
+            await send.notify({ title, body });
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Tauri notification failed:', e);
     }
   }
 
-  /* ----------------------------------------------------------
-     KEYBOARD SHORTCUTS
-     ---------------------------------------------------------- */
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
+
+    if (e.code === 'Escape' && state.breatheRunning) {
+      e.preventDefault();
+      return;
+    }
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1330,52 +1512,146 @@
     if (e.code === 'Digit3') applyTheme('forest');
   });
 
-  /* ----------------------------------------------------------
-     INIT
-     ---------------------------------------------------------- */
-  function init() {
-    // Theme
-    applyTheme(state.currentTheme);
+  function getWidgetState() {
+    if (state.focusRunning) {
+      return { icon: '⏸', running: true, time: formatTime(state.focusRemaining), mission: getActiveMissionName() };
+    }
+    if (state.breatheRunning) {
+      return { icon: '🫁', running: true, time: state.breatheCountdown > 0 ? state.breatheCountdown.toString() : '', mission: getActiveMissionName() };
+    }
+    return { icon: '▶', running: false, time: formatTime(state.focusRemaining), mission: getActiveMissionName() };
+  }
 
-    // Particles
+  function getActiveMissionName() {
+    const mission = state.missions.find((t) => t.id === state.activeMissionId);
+    if (!mission || mission.done) return 'No mission selected';
+    return mission.tag ? '[' + mission.tag + '] ' + mission.text : mission.text;
+  }
+
+  const invoke = window.__TAURI__ ? window.__TAURI__.core.invoke : null;
+
+  async function enterWidgetMode() {
+    if (widgetMode || !invoke) return;
+    widgetMode = true;
+
+    try {
+      await invoke('set_mission_name', { name: getActiveMissionName() });
+
+      if (state.focusRunning && state.focusEndTime) {
+        await invoke('set_focus_timer', { endTimeMs: state.focusEndTime });
+      }
+      if (state.breatheRunning && state.breatheSessionEndTime) {
+        await invoke('set_breathe_session_timer', { endTimeMs: state.breatheSessionEndTime });
+      }
+
+      await invoke('set_widget_state', { data: getWidgetState() });
+      await invoke('show_widget');
+    } catch (e) { console.error('enterWidgetMode error:', e); }
+
+    widgetUpdateInterval = setInterval(async () => {
+      try {
+        await invoke('set_widget_state', { data: getWidgetState() });
+        await invoke('sync_widget_position');
+      } catch (e) {}
+    }, 1000);
+  }
+
+  function exitWidgetMode() {
+    if (!widgetMode) return;
+    widgetMode = false;
+    if (widgetUpdateInterval) {
+      clearInterval(widgetUpdateInterval);
+      widgetUpdateInterval = null;
+    }
+    if (invoke) {
+      invoke('clear_focus_timer');
+      invoke('clear_breathe_session_timer');
+    }
+  }
+
+  dom.btnWidgetMinimize.addEventListener('click', () => {
+    if (widgetMode) exitWidgetMode();
+    else enterWidgetMode();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (widgetMode && e.code === 'Escape') {
+      e.preventDefault();
+      exitWidgetMode();
+    }
+  });
+
+  function resyncTimers() {
+    if (state.focusRunning && state.focusEndTime) {
+      state.focusRemaining = Math.max(0, Math.ceil((state.focusEndTime - Date.now()) / 1000));
+      updateFocusDisplay();
+      if (state.focusRemaining <= 0) completeFocus();
+    }
+    if (state.breatheRunning) {
+      if (state.breatheSessionEndTime) {
+        state.breatheSessionRemaining = Math.max(0, Math.ceil((state.breatheSessionEndTime - Date.now()) / 1000));
+        const t = getOrb();
+        t.sessionTimer.textContent = `Break: ${formatTime(state.breatheSessionRemaining)} remaining`;
+        if (state.breatheSessionRemaining <= 0) { endBreatheSession(true); return; }
+      }
+      if (state.breathePhaseEndTime) {
+        state.breatheCountdown = Math.max(0, Math.ceil((state.breathePhaseEndTime - Date.now()) / 1000));
+        const t = getOrb();
+        if (state.breatheCountdown > 0) {
+          t.countdown.textContent = state.breatheCountdown;
+        } else {
+          clearInterval(state.breathePhaseTimer);
+          state.breathePhaseIndex++;
+          if (state.breatheRunning) runBreathePhase();
+        }
+      }
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) resyncTimers();
+  });
+  window.addEventListener('focus', () => resyncTimers());
+
+  if (window.__TAURI__) {
+    window.__TAURI__.event.listen('focus-timer-complete', () => {
+      if (state.focusRunning) completeFocus();
+    });
+    window.__TAURI__.event.listen('breathe-session-complete', () => {
+      if (state.breatheRunning) endBreatheSession(true);
+    });
+    window.__TAURI__.event.listen('main-window-restored', () => {
+      if (widgetMode) exitWidgetMode();
+    });
+  }
+
+  function init() {
+    applyTheme(state.currentTheme);
     createParticles();
 
-    // Restore breathing technique
     dom.techniqueBtns.forEach((b) =>
       b.classList.toggle('active', b.dataset.technique === state.breatheTechnique)
     );
+    dom.lockTechniqueBtns.forEach((b) =>
+      b.classList.toggle('active', b.dataset.technique === state.breatheTechnique)
+    );
 
-    // Restore duration
-    dom.durationBtns.forEach((b, idx) => {
-      const isActive = parseInt(b.dataset.duration, 10) === state.breatheDuration;
-      b.classList.toggle('active', isActive);
-      if (isActive) dom.durationSlider.style.transform = `translateX(${idx * 100}%)`;
-    });
+    dom.techniqueSelect.value = state.breatheTechnique;
+    dom.durationSelect.value = state.breatheDuration;
 
-    // Focus timer init
     state.focusRemaining = state.focusMinutes * 60;
     state.focusTotal = state.focusMinutes * 60;
     dom.timerRingProgress.style.strokeDasharray = RING_CIRCUMFERENCE;
     updateFocusDisplay();
 
-    // Restore focus preset active state
     dom.presetBtns.forEach((b) => {
       if (parseInt(b.dataset.minutes, 10) === state.focusMinutes) b.classList.add('active');
       else b.classList.remove('active');
     });
 
-    // Audio
     initAudio();
-
-    // History
     renderHistory();
-
-    // Tasks
-    renderTasks();
-    updateActiveTaskBar();
-    
-    // Default open state for checklist
-    if (state.checklistOpen) openChecklist();
+    renderMissions();
   }
 
   init();

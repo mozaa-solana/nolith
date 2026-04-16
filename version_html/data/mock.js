@@ -1,8 +1,3 @@
-/* ==========================================================
-   BREATHE APP — Mock Data & Configuration
-   Separated from source code as per project conventions.
-   ========================================================== */
-
 const BREATHING_TECHNIQUES = {
   '4-7-8': { name: '4-7-8 Relaxing', phases: [
     { name: 'Breathe In', duration: 4 },
@@ -75,10 +70,8 @@ const THEME_CONFIGS = {
   }
 };
 
-// Audio is synthesized via Web Audio API in js/app.js — no files needed.
-
 const FOCUS_PRESETS = [15, 25, 45];
 
-const SESSION_DURATIONS = [3, 5, 10];
+const SESSION_DURATIONS = [1, 3, 5];
 
 const PARTICLE_COUNT = 10;

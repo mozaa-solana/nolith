@@ -3,50 +3,64 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Breathe - Focus & Recharge. A Pomodoro timer combined with guided breathing meditation.">
-  <title>Breathe — Focus & Recharge</title>
+  <meta name="description" content="Nolith - Focus & Recharge. A Pomodoro timer combined with guided breathing meditation.">
+  <title>Nolith — Focus & Recharge</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=Outfit:wght@200;300;400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    if (new URLSearchParams(window.location.search).get('w') === '1') {
+      document.documentElement.classList.add('widget-mode');
+    }
+  </script>
 </head>
 <body>
 
-  <!-- Animated Background -->
   <div class="bg-gradient"></div>
   <div class="bg-vignette"></div>
 
-  <!-- ============ PAGE: FOCUS (contains both timer + breathe phases) ============ -->
-  <section id="page-focus" class="page active">
+  <div class="breathe-lock-overlay hidden" id="breathe-lock-overlay">
+    <div class="lock-bg-gradient"></div>
+    <div class="lock-bg-vignette"></div>
+    <div class="lock-content">
+      <div class="breathe-header">
+        <span class="breathe-header-tag">🎉 Focus complete!</span>
+        <h1 class="breathe-header-title">Time to recharge</h1>
+        <p class="breathe-header-sub">Take a moment to recover before starting another session.</p>
+      </div>
+      <div class="breathe-technique-bar">
+        <button class="technique-btn active" data-technique="4-7-8">4-7-8</button>
+        <button class="technique-btn" data-technique="4-4-4-4">Box</button>
+        <button class="technique-btn" data-technique="5-5">Calm</button>
+      </div>
+      <div class="orb-container">
+        <div class="orb-particles" id="lock-orb-particles"></div>
+        <div class="orb" id="lock-breathe-orb">
+          <span class="orb-phase" id="lock-orb-phase">Ready</span>
+          <span class="orb-countdown" id="lock-orb-countdown"></span>
+          <div class="orb-progress-bar">
+            <div class="orb-progress-fill" id="lock-orb-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+      <p class="session-timer" id="lock-session-timer"></p>
+      <div class="breathe-controls">
+        <button class="btn btn-ghost btn-end-breathe" id="lock-btn-end-breathe">✖ Skip Break</button>
+      </div>
+    </div>
+  </div>
 
-    <!-- ── PHASE 1: FOCUS TIMER ── -->
+  <div class="app-layout">
+    <div class="app-main">
+
+      <section id="page-focus" class="page active">
+
     <div class="focus-phase" id="focus-phase-timer">
       <div class="page-inner">
 
         <p class="page-label">Focus Session</p>
 
-        <!-- Breathing Setup (collapsible row) -->
-        <div class="breathe-setup-bar">
-          <div class="breathe-setup-group">
-            <span class="breathe-setup-label">🫁 Break</span>
-            <div class="breathe-technique-bar">
-              <button class="technique-btn active" data-technique="4-7-8">4-7-8</button>
-              <button class="technique-btn" data-technique="4-4-4-4">Box</button>
-              <button class="technique-btn" data-technique="5-5">Calm</button>
-            </div>
-          </div>
-          <div class="breathe-setup-group">
-            <span class="breathe-setup-label">⏱ Length</span>
-            <div class="duration-bar">
-              <div class="duration-slider"></div>
-              <button class="duration-btn active" data-duration="3">3m</button>
-              <button class="duration-btn" data-duration="5">5m</button>
-              <button class="duration-btn" data-duration="10">10m</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- SVG Progress Ring -->
         <div class="timer-ring-container">
           <svg class="timer-ring" viewBox="0 0 300 300">
             <circle class="timer-ring-bg" cx="150" cy="150" r="140" />
@@ -58,7 +72,6 @@
           </div>
         </div>
 
-        <!-- Time Presets -->
         <div class="preset-bar">
           <button class="preset-btn" data-minutes="15">15 min</button>
           <button class="preset-btn active" data-minutes="25">25 min</button>
@@ -69,11 +82,21 @@
           </div>
         </div>
 
-        <!-- Focus Controls -->
         <div class="focus-controls">
           <button class="btn btn-primary" id="btn-focus-start">▶ Start</button>
           <button class="btn btn-ghost" id="btn-focus-reset">↺ Reset</button>
           <button class="btn btn-ghost btn-icon" id="btn-mute-focus" title="Toggle Sound">🔊</button>
+          <span class="focus-controls-divider"></span>
+          <select class="breathe-select" id="technique-select">
+            <option value="4-7-8">4-7-8 Relax</option>
+            <option value="4-4-4-4">Box</option>
+            <option value="5-5">5-5 Calm</option>
+          </select>
+          <select class="breathe-select" id="duration-select">
+            <option value="1">1m</option>
+            <option value="3">3m</option>
+            <option value="5">5m</option>
+          </select>
         </div>
 
         <p class="shortcut-hint">Space: Start/Pause · R: Reset</p>
@@ -81,25 +104,21 @@
       </div>
     </div>
 
-    <!-- ── PHASE 2: FORCED BREATHE (auto-shown when focus ends) ── -->
     <div class="focus-phase hidden" id="focus-phase-breathe">
       <div class="page-inner">
 
-        <!-- Phase Header -->
         <div class="breathe-header">
           <span class="breathe-header-tag">🎉 Focus complete!</span>
-          <h1 class="breathe-header-title">Time to breathe</h1>
+          <h1 class="breathe-header-title">Time to recharge</h1>
           <p class="breathe-header-sub">Take a moment to recover before starting another session.</p>
         </div>
 
-        <!-- Technique display -->
         <div class="breathe-technique-bar">
           <button class="technique-btn active" data-technique="4-7-8">4-7-8</button>
           <button class="technique-btn" data-technique="4-4-4-4">Box</button>
           <button class="technique-btn" data-technique="5-5">Calm</button>
         </div>
 
-        <!-- Breathing Orb -->
         <div class="orb-container">
           <div class="orb-particles" id="orb-particles"></div>
           <div class="orb" id="breathe-orb">
@@ -111,10 +130,8 @@
           </div>
         </div>
 
-        <!-- Session Timer -->
         <p class="session-timer" id="session-timer"></p>
 
-        <!-- Breathe Controls -->
         <div class="breathe-controls">
           <button class="btn btn-ghost btn-end-breathe hidden" id="btn-end-breathe">✖ Skip Break</button>
         </div>
@@ -124,7 +141,6 @@
 
   </section>
 
-  <!-- ============ PAGE: SOUNDS ============ -->
   <section id="page-sounds" class="page">
     <div class="page-inner">
 
@@ -181,7 +197,6 @@
         </div>
       </div>
 
-      <!-- Master Volume -->
       <div class="master-volume">
         <span class="master-icon">🔊</span>
         <input type="range" class="master-slider" id="master-volume" min="0" max="100" value="70">
@@ -190,13 +205,11 @@
     </div>
   </section>
 
-  <!-- ============ PAGE: HISTORY ============ -->
   <section id="page-history" class="page">
     <div class="page-inner">
 
       <p class="page-label">Your Journey</p>
 
-      <!-- Stats Cards -->
       <div class="stats-row">
         <div class="stat-card">
           <span class="stat-icon">🔥</span>
@@ -215,13 +228,11 @@
         </div>
       </div>
 
-      <!-- Weekly Chart -->
       <div class="chart-section">
         <p class="chart-title">This Week</p>
         <div class="weekly-chart" id="weekly-chart"></div>
       </div>
 
-      <!-- Session List -->
       <div class="session-section">
         <p class="chart-title">Recent Sessions</p>
         <div class="session-list" id="session-list">
@@ -238,12 +249,11 @@
     </div>
   </section>
 
-  <!-- ============ COMPLETION MODAL ============ -->
   <div class="modal-overlay hidden" id="modal-overlay">
     <div class="modal-card">
       <button class="modal-close" id="modal-close">✕</button>
       <h2 class="modal-title">✨ Full Cycle Complete!</h2>
-      <p class="modal-sub">Focus + Breathe done 🎯🫁</p>
+      <p class="modal-sub">Focus + Recharge done 🎯🫁</p>
       <div class="modal-stats">
         <div class="modal-stat">
           <span class="modal-stat-value" id="modal-streak">0</span>
@@ -262,57 +272,18 @@
     </div>
   </div>
 
-  <!-- ============ ACTIVE TASK BAR ============ -->
-  <div class="active-task-bar hidden" id="active-task-bar">
-    <span class="active-task-icon">🎯</span>
-    <span class="active-task-name" id="active-task-name">No task selected</span>
-    <button class="active-task-stop" id="active-task-stop" title="Stop tracking">✕</button>
-  </div>
-
-  <!-- ============ CHECKLIST TOGGLE ============ -->
-  <button class="checklist-toggle" id="checklist-toggle" title="Task List">
-    <span class="checklist-toggle-icon">📋</span>
-    <span class="checklist-badge hidden" id="checklist-badge">0</span>
-  </button>
-
-  <!-- ============ CHECKLIST PANEL ============ -->
-  <aside class="checklist-panel" id="checklist-panel">
-    <div class="checklist-header">
-      <h2 class="checklist-title">📋 Task List</h2>
-      <button class="checklist-close" id="checklist-close">✕</button>
-    </div>
-    <div class="checklist-input-wrap">
-      <input type="text" class="checklist-input" id="checklist-input" placeholder="Add a new task..." maxlength="120">
-      <button class="checklist-add-btn" id="checklist-add-btn">+</button>
-    </div>
-    <div class="checklist-tag-input-wrap">
-      <input type="text" class="checklist-tag-input" id="checklist-tag-input" placeholder="Tag (optional)" maxlength="30">
-    </div>
-    <div class="checklist-filters">
-      <button class="filter-btn active" data-filter="all">All</button>
-      <button class="filter-btn" data-filter="active">Active</button>
-      <button class="filter-btn" data-filter="done">Done</button>
-    </div>
-    <div class="checklist-tag-filters" id="checklist-tag-filters"></div>
-    <div class="checklist-items" id="checklist-items">
-      <div class="checklist-empty" id="checklist-empty">
-        <span>✨</span>
-        <p>No tasks yet. Add one above!</p>
-      </div>
-    </div>
-    <div class="checklist-summary" id="checklist-summary">
-      <span id="checklist-summary-text">0 tasks · 0 done</span>
-    </div>
-  </aside>
-
-  <!-- ============ THEME SWITCHER (Floating) ============ -->
   <div class="theme-switcher">
     <button class="theme-dot active" data-theme="ocean" title="Deep Ocean"></button>
     <button class="theme-dot" data-theme="dawn" title="Dawn"></button>
     <button class="theme-dot" data-theme="forest" title="Midnight Forest"></button>
+    <button class="btn-minimize" id="btn-widget-minimize" title="Minimize to Widget">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3"/>
+        <line x1="9" y1="3" x2="9" y2="21"/>
+      </svg>
+    </button>
   </div>
 
-  <!-- ============ BOTTOM NAV (3 tabs) ============ -->
   <nav class="bottom-nav" id="bottom-nav">
     <button class="nav-tab active" data-page="page-focus">
       <span class="nav-icon">⏱</span>
@@ -325,11 +296,81 @@
       <span class="nav-dot"></span>
     </button>
     <button class="nav-tab" data-page="page-history">
-      <span class="nav-icon">📊</span>
+      <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span>
       <span class="nav-label">History</span>
       <span class="nav-dot"></span>
     </button>
   </nav>
+
+    </div>
+
+    <aside class="checklist-panel" id="checklist-panel">
+      <div class="checklist-stats">
+        <div class="checklist-stat-item checklist-stat-hero">
+          <span class="checklist-stat-icon">🔥</span>
+          <span class="checklist-stat-value" id="checklist-streak">0</span>
+          <span class="checklist-stat-label">day streak</span>
+        </div>
+        <div class="checklist-stat-item">
+          <span class="checklist-stat-icon checklist-stat-icon-missions">🎯</span>
+          <span class="checklist-stat-value" id="checklist-today">0</span>
+          <span class="checklist-stat-label">missions</span>
+        </div>
+        <div class="checklist-stat-item">
+          <span class="checklist-stat-icon">⏱</span>
+          <span class="checklist-stat-value" id="checklist-minutes">0</span>
+          <span class="checklist-stat-label">minutes</span>
+        </div>
+      </div>
+      <div class="checklist-header">
+        <h2 class="checklist-title">🎯 Mission List</h2>
+      </div>
+      <div class="checklist-filters">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="active">Active</button>
+        <button class="filter-btn" data-filter="done">Done</button>
+      </div>
+      <div class="checklist-tag-filters" id="checklist-tag-filters"></div>
+      <div class="checklist-items" id="checklist-items">
+        <div class="checklist-empty" id="checklist-empty">
+          <span>✨</span>
+          <p>No missions yet. Add one below!</p>
+        </div>
+      </div>
+      <div class="checklist-input-wrap">
+        <input type="text" class="checklist-input" id="checklist-input" placeholder="Add a new mission..." maxlength="120">
+        <button class="checklist-tag-toggle" id="checklist-tag-toggle" title="Add tag">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        </button>
+        <button class="checklist-add-btn" id="checklist-add-btn">+</button>
+        <div class="checklist-tag-dropdown hidden" id="checklist-tag-dropdown">
+          <input type="text" class="tag-dropdown-input" id="checklist-tag-input" placeholder="New tag..." maxlength="30">
+          <div class="tag-dropdown-list" id="tag-dropdown-list"></div>
+        </div>
+      </div>
+      <div class="checklist-summary" id="checklist-summary">
+        <span id="checklist-summary-text">0 missions · 0 done</span>
+      </div>
+    </aside>
+
+  </div>
+
+  <button class="checklist-toggle" id="checklist-toggle" title="Mission List">
+    <span class="checklist-toggle-icon">📋</span>
+    <span class="checklist-badge hidden" id="checklist-badge">0</span>
+  </button>
+
+  <div class="widget-overlay hidden" id="widget-overlay">
+    <div class="widget-pill" id="widget-pill">
+      <span class="widget-time" id="widget-time">25:00</span>
+      <span class="widget-mission" id="widget-mission">No mission selected</span>
+      <span class="widget-drag-handle" id="widget-drag-handle" title="Drag to move">
+        <span></span>
+        <span></span>
+        <span></span>
+      </span>
+    </div>
+  </div>
 
   <script src="data/mock.js"></script>
   <script src="js/app.js"></script>
