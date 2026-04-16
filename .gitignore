@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Rust build output
+target/
+*.rs.bk
+
+# Tauri generated
+src-tauri/gen/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.*
+
+# Firebase
+.firebase/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build artifacts (Tauri release bundles)
+*.dmg
+*.exe
+*.msi
+*.AppImage
+*.deb

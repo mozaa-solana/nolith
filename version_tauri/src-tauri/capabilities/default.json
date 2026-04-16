@@ -1,0 +1,24 @@
+{
+  "identifier": "default",
+  "description": "Capabilities for main and widget windows",
+  "windows": ["main", "widget"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-size",
+    "core:window:allow-set-decorations",
+    "core:window:allow-set-position",
+    "core:window:allow-start-dragging",
+    "core:window:allow-inner-position",
+    "core:window:allow-primary-monitor",
+    "core:window:allow-current-monitor",
+    "core:window:allow-set-visible-on-all-workspaces",
+    "core:event:allow-emit",
+    "core:event:allow-listen",
+    "notification:default"
+  ]
+}
