@@ -91,6 +91,7 @@
     missionFilter: 'all',
     missionTagFilter: null,
     checklistOpen: true,
+    showTrash: false,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -156,6 +157,7 @@
     checklistToday: $('#checklist-today'),
     checklistMinutes: $('#checklist-minutes'),
     filterBtns: $$('.filter-btn'),
+    filterTrashBtn: $('#filter-trash-btn'),
     activeMissionName: $('#active-mission-name'),
     lockOverlay: $('#breathe-lock-overlay'),
     lockOrb: $('#lock-breathe-orb'),
@@ -547,6 +549,7 @@
       updateFocusDisplay();
       if (state.focusRemaining <= 0) completeFocus();
     }, 250);
+    renderMissions();
   }
 
   function pauseFocus() {
@@ -554,6 +557,7 @@
     clearInterval(state.focusInterval);
     state.focusRemaining = Math.max(0, Math.ceil((state.focusEndTime - Date.now()) / 1000));
     dom.btnFocusStart.textContent = '▶ Resume';
+    renderMissions();
   }
 
   function resetFocus() {
@@ -878,7 +882,7 @@
 
     if (state.activeMissionId) {
       const mission = state.missions.find((t) => t.id === state.activeMissionId);
-      if (mission && !mission.done) {
+      if (mission && !mission.done && !mission.deleted) {
         mission.sessions++;
         mission.totalMinutes += duration;
         saveMissions();
@@ -1073,8 +1077,33 @@
   }
 
   function deleteMission(id) {
+    const mission = state.missions.find((t) => t.id === id);
+    if (!mission) return;
+    mission.deleted = true;
+    mission.deletedAt = Date.now();
+    if (state.activeMissionId === id) setActiveMission(null);
+    saveMissions();
+    renderMissions();
+  }
+
+  function restoreMission(id) {
+    const mission = state.missions.find((t) => t.id === id);
+    if (!mission) return;
+    mission.deleted = false;
+    mission.deletedAt = null;
+    saveMissions();
+    renderMissions();
+  }
+
+  function permanentDeleteMission(id) {
     state.missions = state.missions.filter((t) => t.id !== id);
     if (state.activeMissionId === id) setActiveMission(null);
+    saveMissions();
+    renderMissions();
+  }
+
+  function emptyTrash() {
+    state.missions = state.missions.filter((t) => !t.deleted);
     saveMissions();
     renderMissions();
   }
@@ -1092,7 +1121,10 @@
   }
 
   function getFilteredMissions() {
-    var result = state.missions;
+    if (state.showTrash) {
+      return state.missions.filter((t) => t.deleted);
+    }
+    var result = state.missions.filter((t) => !t.deleted);
     switch (state.missionFilter) {
       case 'active': result = result.filter((t) => !t.done); break;
       case 'done':   result = result.filter((t) => t.done); break;
@@ -1106,7 +1138,7 @@
   function getAllTags() {
     var tags = {};
     state.missions.forEach(function(t) {
-      if (t.tag) {
+      if (t.tag && !t.deleted) {
         tags[t.tag] = (tags[t.tag] || 0) + 1;
       }
     });
@@ -1242,13 +1274,21 @@
     dom.checklistToday.textContent = state.missions.filter((m) => m.done).length;
     dom.checklistMinutes.textContent = totalMinutes;
 
+    dom.filterTrashBtn.classList.toggle('active', state.showTrash);
+
     const filtered = getFilteredMissions();
     dom.checklistItems.innerHTML = '';
 
     if (filtered.length === 0) {
       dom.checklistItems.appendChild(dom.checklistEmpty);
-      dom.checklistEmpty.querySelector('p').textContent =
-        state.missions.length === 0 ? 'No missions yet. Add one above!' : 'No missions match this filter.';
+      if (state.showTrash) {
+        dom.checklistEmpty.querySelector('span').textContent = '🗑️';
+        dom.checklistEmpty.querySelector('p').textContent = 'Trash is empty.';
+      } else {
+        dom.checklistEmpty.querySelector('span').textContent = '✨';
+        dom.checklistEmpty.querySelector('p').textContent =
+          state.missions.filter((m) => !m.deleted).length === 0 ? 'No missions yet. Add one above!' : 'No missions match this filter.';
+      }
       dom.checklistEmpty.style.display = 'flex';
     } else {
       dom.checklistEmpty.style.display = 'none';
@@ -1257,56 +1297,98 @@
     filtered.forEach((mission, i) => {
       const el = document.createElement('div');
       el.className = 'mission-item';
+      if (mission.deleted) el.classList.add('deleted');
       if (mission.done) el.classList.add('done');
-      if (state.activeMissionId === mission.id && !mission.done) el.classList.add('tracking');
+      if (state.activeMissionId === mission.id && !mission.done && !mission.deleted) el.classList.add('tracking');
       el.style.animationDelay = `${i * 0.04}s`;
       el.dataset.id = mission.id;
 
-      var tagHtml = '';
-      if (mission.tag) {
-        var c = getTagColor(mission.tag);
-        tagHtml = '<span class="mission-tag" style="background:' + c + '">' + escapeHtml(mission.tag) + '</span>';
-      }
-
-      el.innerHTML = `
-        <div class="mission-left">
-          <button class="mission-action-btn track-btn ${state.activeMissionId === mission.id ? 'active' : ''}" title="${state.activeMissionId === mission.id ? 'Stop tracking' : 'Track this mission'}" ${mission.done ? 'disabled' : ''}>
-            ${state.activeMissionId === mission.id ? '⏹' : '▶'}
-          </button>
-          <button class="mission-check" title="${mission.done ? 'Undo' : 'Complete'}">${mission.done ? '✓' : ''}</button>
-        </div>
-        <div class="mission-body">
-          <span class="mission-text">${escapeHtml(mission.text)}</span>
-          <div class="mission-meta">
-            ${tagHtml}
-            <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${mission.totalMinutes} min</span>
-            <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> ${mission.sessions} session${mission.sessions !== 1 ? 's' : ''}</span>
-            <button class="mission-action-btn delete-btn" title="Delete">✕</button>
+      if (state.showTrash) {
+        el.innerHTML = `
+          <div class="mission-body">
+            <span class="mission-text">${escapeHtml(mission.text)}</span>
+            <div class="mission-meta">
+              <span class="mission-meta-item">Deleted ${timeAgo(mission.deletedAt)}</span>
+              <div class="mission-trash-actions">
+                <button class="mission-action-btn restore-btn" title="Restore">↩ Restore</button>
+                <button class="mission-action-btn permanent-delete-btn" title="Delete permanently">✕</button>
+              </div>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+        el.querySelector('.restore-btn').addEventListener('click', () => restoreMission(mission.id));
+        el.querySelector('.permanent-delete-btn').addEventListener('click', () => permanentDeleteMission(mission.id));
+      } else {
+        var tagHtml = '';
+        if (mission.tag) {
+          var c = getTagColor(mission.tag);
+          tagHtml = '<span class="mission-tag" style="background:' + c + '">' + escapeHtml(mission.tag) + '</span>';
+        }
 
-      el.querySelector('.mission-check').addEventListener('click', () => toggleMissionDone(mission.id));
-      el.querySelector('.track-btn').addEventListener('click', () => {
-        if (mission.done) return;
-        setActiveMission(state.activeMissionId === mission.id ? null : mission.id);
-      });
-      el.querySelector('.delete-btn').addEventListener('click', (e) => {
-        deleteMission(mission.id);
-      });
+        var isTracking = state.activeMissionId === mission.id && state.focusRunning;
+        var isPaused = state.activeMissionId === mission.id && !state.focusRunning;
 
-      initItemDrag(el, mission.id);
+        el.innerHTML = `
+          <div class="mission-left">
+            <button class="mission-action-btn track-btn ${state.activeMissionId === mission.id ? 'active' : ''}" title="${isTracking ? 'Stop tracking' : isPaused ? 'Resume tracking' : 'Track this mission'}" ${mission.done ? 'disabled' : ''}>
+              ${isTracking ? '⏹' : '▶'}
+            </button>
+            <button class="mission-check" title="${mission.done ? 'Undo' : 'Complete'}">${mission.done ? '✓' : ''}</button>
+          </div>
+          <div class="mission-body">
+            <span class="mission-text">${escapeHtml(mission.text)}</span>
+            <div class="mission-meta">
+              ${tagHtml}
+              <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${mission.totalMinutes} min</span>
+              <span class="mission-meta-item"><svg class="meta-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> ${mission.sessions} session${mission.sessions !== 1 ? 's' : ''}</span>
+              <button class="mission-action-btn delete-btn" title="Delete">✕</button>
+            </div>
+          </div>
+        `;
+
+        el.querySelector('.mission-check').addEventListener('click', () => toggleMissionDone(mission.id));
+        el.querySelector('.track-btn').addEventListener('click', () => {
+          if (mission.done) return;
+          if (state.activeMissionId === mission.id) {
+            if (state.focusRunning) {
+              setActiveMission(null);
+            } else {
+              startFocus();
+            }
+          } else {
+            setActiveMission(mission.id);
+          }
+        });
+        el.querySelector('.delete-btn').addEventListener('click', (e) => {
+          deleteMission(mission.id);
+        });
+        initItemDrag(el, mission.id);
+      }
 
       dom.checklistItems.appendChild(el);
     });
 
-    renderTagFilters();
+    if (state.showTrash && filtered.length > 0) {
+      const emptyBtn = document.createElement('button');
+      emptyBtn.className = 'empty-trash-btn';
+      emptyBtn.textContent = `Empty Trash (${filtered.length})`;
+      emptyBtn.addEventListener('click', () => emptyTrash());
+      dom.checklistItems.appendChild(emptyBtn);
+    }
 
-    const doneCount = state.missions.filter((t) => t.done).length;
-    const totalMin = state.missions.reduce((s, t) => s + t.totalMinutes, 0);
-    dom.checklistSummary.textContent = `${state.missions.length} missions · ${doneCount} done · ${totalMin} min tracked`;
+    if (!state.showTrash) {
+      renderTagFilters();
+    } else {
+      const tagContainer = document.getElementById('checklist-tag-filters');
+      if (tagContainer) tagContainer.innerHTML = '';
+    }
 
-    const pendingCount = state.missions.filter((t) => !t.done).length;
+    const activeMissions = state.missions.filter((t) => !t.deleted);
+    const doneCount = activeMissions.filter((t) => t.done).length;
+    const totalMin = activeMissions.reduce((s, t) => s + t.totalMinutes, 0);
+    dom.checklistSummary.textContent = `${activeMissions.length} missions · ${doneCount} done · ${totalMin} min tracked`;
+
+    const pendingCount = state.missions.filter((t) => !t.deleted && !t.done).length;
     if (pendingCount > 0) {
       dom.checklistBadge.textContent = pendingCount;
       dom.checklistBadge.classList.remove('hidden');
@@ -1463,8 +1545,22 @@
       btn.classList.add('active');
       state.missionFilter = btn.dataset.filter;
       state.missionTagFilter = null;
+      state.showTrash = false;
       renderMissions();
     });
+  });
+
+  dom.filterTrashBtn.addEventListener('click', () => {
+    state.showTrash = !state.showTrash;
+    if (state.showTrash) {
+      dom.filterBtns.forEach((b) => b.classList.remove('active'));
+      state.missionTagFilter = null;
+    } else {
+      dom.filterBtns.forEach((b) => {
+        b.classList.toggle('active', b.dataset.filter === state.missionFilter);
+      });
+    }
+    renderMissions();
   });
 
 
@@ -1524,7 +1620,7 @@
 
   function getActiveMissionName() {
     const mission = state.missions.find((t) => t.id === state.activeMissionId);
-    if (!mission || mission.done) return 'No mission selected';
+    if (!mission || mission.done || mission.deleted) return 'No mission selected';
     return mission.tag ? '[' + mission.tag + '] ' + mission.text : mission.text;
   }
 
